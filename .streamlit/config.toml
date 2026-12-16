@@ -1,0 +1,19 @@
+# Askbase look: cool paper page, ink sidebar, one green for "allowed". Fonts and the finer details live in ui/theme.py.
+[theme]
+base = "light"
+primaryColor = "#0b7a5b"
+backgroundColor = "#e9edef"
+secondaryBackgroundColor = "#f7f9f9"
+textColor = "#0e1a22"
+baseRadius = "2px"
+borderColor = "#c3ccd1"
+
+[theme.sidebar]
+backgroundColor = "#0e1a22"
+secondaryBackgroundColor = "#17262f"
+textColor = "#e4eaed"
+primaryColor = "#3fd6a4"
+borderColor = "#2b3d48"
+
+[browser]
+gatherUsageStats = false
