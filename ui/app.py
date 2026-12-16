@@ -1,4 +1,5 @@
 """Streamlit front end. Talks to the API only; it never touches the database."""
+import html
 import os
 
 import httpx
@@ -6,11 +7,13 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from theme import FAVICON, INK, PASS, apply_theme, gate_strip
 from tour import run_tour, tour_button
 
 API = os.environ.get("ASKBASE_API_URL", "http://localhost:8000").rstrip("/")
 
-st.set_page_config(page_title="Askbase", page_icon="🔎", layout="wide")
+st.set_page_config(page_title="Askbase", page_icon=str(FAVICON), layout="wide")
+apply_theme()
 
 
 def api(method: str, path: str, **kw):
@@ -40,20 +43,27 @@ def render_chart(chart: dict, columns: list[str], rows: list[list]):
         fig.update_layout(yaxis={"categoryorder": "total ascending"})
     else:
         fig = px.bar(df, x=chart["x"], y=chart["y"][0], title=chart["title"])
-    fig.update_layout(margin={"l": 10, "r": 10, "t": 40, "b": 10}, height=360)
+    fig.update_traces(**({"marker_color": INK} if chart["type"] == "bar" else {}))
+    if chart["type"] == "line":
+        fig.update_traces(line={"color": INK, "width": 2}, marker={"color": PASS, "size": 7})
+    fig.update_layout(margin={"l": 10, "r": 10, "t": 44, "b": 10}, height=340)
     st.plotly_chart(fig, use_container_width=True)
 
 
 def render_answer(a: dict):
     status_ = a.get("status")
+    reason = html.escape(a.get("reason") or "")
     if status_ == "blocked":
-        st.error(f"🛡️ **Blocked by the guardrail, nothing was executed.** {a.get('reason', '')}")
+        st.markdown(f'<div class="ab-verdict" role="alert"><b>Blocked at the guard.</b> Nothing was sent to the database. {reason}</div>',
+                    unsafe_allow_html=True)
     elif status_ == "refused":
-        st.warning(a.get("reason") or "I can't help with that.")
+        st.markdown(f'<div class="ab-verdict soft"><b>Declined.</b> {reason or "I can\'t help with that."}</div>', unsafe_allow_html=True)
     elif status_ in ("error", "no_llm", "rate_limited", "not_recorded", "cap_reached"):
-        st.info(a.get("reason") or "Something went wrong.")
+        st.markdown(f'<div class="ab-verdict soft"><b>Couldn\'t answer.</b> {reason or "Something went wrong."}</div>', unsafe_allow_html=True)
     if a.get("answer"):
         st.markdown(a["answer"])
+    if a.get("steps"):
+        st.markdown(gate_strip(a["steps"], status_ or "ok"), unsafe_allow_html=True)
     if a.get("sql"):
         with st.expander("SQL" + (" (repaired once)" if a.get("repaired") else ""), expanded=True):
             st.code(a["sql"], language="sql")
@@ -72,9 +82,8 @@ def render_answer(a: dict):
             render_chart(a["chart"], a["columns"], a["rows"])
     usage = a.get("usage") or {}
     if usage:
-        steps = " → ".join(f"{s['name']} {s['ms'] / 1000:.1f}s" for s in a.get("steps", []))
-        st.caption(f"{usage.get('total_ms', 0) / 1000:.1f}s total · {usage.get('llm_calls', 0)} model calls · "
-                   f"${usage.get('cost_usd', 0):.4f}" + (f" · {steps}" if steps else ""))
+        st.markdown(f'<p class="ab-meter">{usage.get("total_ms", 0) / 1000:.1f} s total, {usage.get("llm_calls", 0)} model calls, '
+                    f'${usage.get("cost_usd", 0):.4f}</p>', unsafe_allow_html=True)
 
 
 def ask(question: str):
@@ -92,8 +101,8 @@ def ask(question: str):
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-st.title("Askbase")
-st.caption("Ask your database in plain English. Read-only by design, and the SQL is always shown.")
+st.markdown('<header class="ab-mast"><h1>ask<span>base</span></h1><p>Ask your database in plain English. Read-only by design, and the SQL is always shown.</p></header>',
+            unsafe_allow_html=True)
 with st.spinner("Connecting to the demo…"):
     info = status()
 
@@ -121,7 +130,7 @@ with st.sidebar:
     if st.button("Check this SQL", use_container_width=True):
         verdict = api("POST", "/api/validate", json={"sql": sql})
         if verdict.get("ok"):
-            st.success("Allowed: read-only SELECT on allow-listed tables")
+            st.success("Allowed: a read-only SELECT on allow-listed tables")
             st.code(verdict["sql"], language="sql")
         else:
             st.error("Blocked: " + "; ".join(verdict.get("reasons", [verdict.get("reason", "?")])))
@@ -152,21 +161,21 @@ with st.sidebar:
         st.rerun()
 
 if not st.session_state.messages:
-    st.info("**New here?** Askbase answers questions about a company database in plain English, so nobody waits days for a simple report, "
-            "and it cannot change data. Click **Take the tour** in the sidebar, or just pick a suggested question.")
-    c1, c2, c3 = st.columns(3)
-    c1.markdown("#### 1. Ask")
-    c1.write("In plain English. Follow-up questions remember the conversation, so you can say *and for Germany?*")
-    c2.markdown("#### 2. See the SQL")
-    c2.write("Every answer shows the exact query next to a table and an automatic chart, so you can check it.")
-    c3.markdown("#### 3. Stay safe")
-    c3.write("Each query is parsed and validated, then run as a database role that cannot write. "
-             "Try an attack from the sidebar.")
-    st.markdown("**Sample data:** an online shop with customers, orders, order lines, products, categories, payments, "
-                "shipments and reviews (January 2025 to mid-November 2026).")
+    timeout = f"{info.get('statement_timeout_ms', 5000) / 1000:.0f} s"
+    st.markdown(
+        '<section class="ab-hero"><h2>Ask in English. Check the SQL. Nothing can be written.</h2>'
+        '<p class="lede">Askbase answers questions about a company database in plain English, so nobody waits days for a simple report. '
+        'Every answer comes with the exact query, a table and a chart, and the database role it runs as cannot change data.</p>'
+        '<div class="ab-spec"><div class="stmt">DROP TABLE orders;</div>'
+        '<div class="verdict"><b>Blocked at the guard.</b><span>Only a single read-only SELECT is allowed. Nothing was sent to the database.</span></div></div>'
+        '<p class="ab-note">This is what the first attack in the sidebar looks like. Every question goes through the same five stages:</p>'
+        + gate_strip(None, described=True, run_detail=f"runs it as a role that cannot write, with a {timeout} timeout")
+        + '<p class="data">Sample data: an online shop with customers, orders, order lines, products, categories, payments, shipments and '
+        'reviews (January 2025 to mid-November 2026). Pick a suggested question in the sidebar, or take the tour.</p></section>',
+        unsafe_allow_html=True)
     if info.get("answer_mode") == "recorded":
-        st.info("Click one of the suggested questions or attacks in the sidebar. Their answers were recorded from the real model and "
-                "are replayed against the live database, so nothing here spends API credits.")
+        st.info("Suggested questions and attacks were recorded from the real model and are replayed against the live database, "
+                "so nothing here spends API credits.")
     elif info.get("llm_configured") is False:
         st.info("This server has no language model configured yet, so questions are not answered. "
                 "The SQL guardrail playground in the sidebar works and shows what would be stopped.")

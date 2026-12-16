@@ -6,6 +6,7 @@ COPY pyproject.toml README.md ./
 COPY app ./app
 COPY benchmark ./benchmark
 COPY ui ./ui
+COPY .streamlit ./.streamlit
 RUN pip install ".[ui]" && useradd --create-home --uid 10002 askbase
 USER askbase
 EXPOSE 8000 8501
