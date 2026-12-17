@@ -20,7 +20,8 @@ CSS = f"""
 html, body, [data-testid="stApp"], .stApp {{ font-family:var(--sans); }}
 [data-testid="stApp"] p, [data-testid="stApp"] li, [data-testid="stApp"] label, button {{ font-family:var(--sans); }}
 code, pre, [data-testid="stCode"] * {{ font-family:var(--mono) !important; font-size:12.5px; }}
-[data-testid="stHeader"] {{ background:transparent; }}
+[data-testid="stHeader"] {{ background:var(--paper); }}
+@media (max-width:1024px),(pointer:coarse) {{ html .stApp button[data-testid^="stBaseButton"], html .stApp button[role="tab"], html .stApp button[data-testid="stExpandSidebarButton"], html .stApp button[data-testid="stMainMenuButton"] {{ min-height:44px; min-width:44px; }} }}
 footer, [data-testid="stDecoration"] {{ display:none; }}
 .block-container {{ max-width:60rem; padding-top:2.2rem; padding-bottom:7rem; }}
 
