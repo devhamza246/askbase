@@ -192,3 +192,9 @@ pytest                      # 265 tests: guard, database roles, retrieval, agent
 ```
 
 MIT licensed.
+
+---
+
+More on how Askbase was designed and what it does: [Askbase project write-up on hamzacodes.dev](https://hamzacodes.dev/projects/askbase).
+
+Built by Hamza Hameed, Python backend & AI engineer in Lahore - [hamzacodes.dev](https://hamzacodes.dev)
