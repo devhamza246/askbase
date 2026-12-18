@@ -53,3 +53,9 @@ def test_empty_state_scrolls_back_to_top():
     assert "stAppScrollToBottomContainer" in js and "scrollTo(0" in js
     assert "setInterval" not in js and "n<" in js  # bounded retries only
     assert "wheel" in js and "touchstart" in js  # and it stops once the visitor scrolls, so they are never fought
+
+
+def test_content_clears_the_fixed_header():
+    """Streamlit's header is 60px tall and opaque; the page must start below it or the masthead is cut off."""
+    m = re.search(r"\.block-container\s*\{[^}]*padding-top:\s*([\d.]+)rem", theme.CSS)
+    assert m and float(m.group(1)) * 16 >= 64
