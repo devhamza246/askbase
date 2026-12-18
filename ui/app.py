@@ -8,7 +8,7 @@ import plotly.express as px
 import streamlit as st
 import streamlit.components.v1 as components
 
-from theme import FAVICON, INK, PASS, apply_theme, flight_strip, gate_strip
+from theme import FAVICON, INK, PASS, apply_theme, flight_strip, gate_strip, scroll_top_script
 from tour import run_tour, tour_button
 
 API = os.environ.get("ASKBASE_API_URL", "http://localhost:8000").rstrip("/")
@@ -180,6 +180,7 @@ if prompt := st.chat_input("Ask a question about orders, customers, products, pa
 
 if not st.session_state.messages:
     timeout = f"{info.get('statement_timeout_ms', 5000) / 1000:.0f} s"
+    components.html(scroll_top_script(), height=0)
     st.markdown(
         '<section class="ab-hero"><h2>Ask in English. Check the SQL. Nothing can be written.</h2>'
         '<p class="lede">Askbase answers questions about a company database in plain English, so nobody waits days for a simple report. '
