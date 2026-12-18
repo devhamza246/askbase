@@ -44,7 +44,9 @@ _JS = r"""
   #tour-card button.p{background:#3fd6a4;border-color:#3fd6a4;color:#0e1a22;font-weight:600}
   #tour-card button:focus-visible{outline:3px solid #3fd6a4;outline-offset:2px}
   #tour-card button.s{border:none;background:none;color:#93a5af;text-decoration:underline;padding:6px 4px}
-  @media (prefers-reduced-motion:reduce){#tour-hole{transition:none}}`;
+  @keyframes tour-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+  #tour-card{animation:tour-in .28s cubic-bezier(.22,1,.36,1) both}
+  @media (prefers-reduced-motion:reduce){#tour-hole{transition:none}#tour-card{animation:none}}`;
   D.head.appendChild(css);
 
   const root = D.createElement("div"); root.id = "tour-root";
@@ -75,6 +77,7 @@ _JS = r"""
   }
   function show() {
     const step = cfg.steps[i], el = find(step);
+    card.style.animation = "none"; void card.offsetWidth; card.style.animation = "";  // replay the entrance on every step
     h4.textContent = step.title; para.textContent = step.body;
     num.textContent = "Step " + (i + 1) + " of " + cfg.steps.length;
     bBack.style.visibility = i === 0 ? "hidden" : "visible";

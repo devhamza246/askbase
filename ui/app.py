@@ -6,8 +6,9 @@ import httpx
 import pandas as pd
 import plotly.express as px
 import streamlit as st
+import streamlit.components.v1 as components
 
-from theme import FAVICON, INK, PASS, apply_theme, gate_strip
+from theme import FAVICON, INK, PASS, apply_theme, flight_strip, gate_strip
 from tour import run_tour, tour_button
 
 API = os.environ.get("ASKBASE_API_URL", "http://localhost:8000").rstrip("/")
@@ -87,15 +88,29 @@ def render_answer(a: dict):
 
 
 def ask(question: str):
+    """Queue a question. It is answered in the main column (below the conversation) so progress shows where the eyes are."""
     st.session_state.messages.append({"role": "user", "content": question})
+    st.session_state.pending = True
+
+
+def answer_pending():
+    msgs = st.session_state.messages
+    question = msgs[-1]["content"]
     history = [{"role": m["role"], "content": m["content"] if m["role"] == "user" else m.get("summary", "")}
-               for m in st.session_state.messages[:-1] if m["role"] == "user" or m.get("summary")]
+               for m in msgs[:-1] if m["role"] == "user" or m.get("summary")]
     own = st.session_state.get("own_key", "").strip()  # held in this browser session's memory only, sent per request, never saved
-    with st.spinner("Working on it: writing the SQL, checking it is read-only, running it… (a new question takes about 5-15 seconds)"):
+    # On a phone the open sidebar covers the answer: fold it away so the progress strip is what you see.
+    components.html("<script>const P=window.parent;if(P.innerWidth<=768){const b=P.document.querySelector("
+                    "'[data-testid=\"stSidebarCollapseButton\"] button, [data-testid=\"stSidebar\"] button[kind=\"headerNoPadding\"]');"
+                    "if(b)b.click();}</script>", height=0)
+    with st.chat_message("assistant"):
+        slot = st.empty()
+        slot.markdown(flight_strip(), unsafe_allow_html=True)
         resp = api("POST", "/api/ask", json={"question": question, "history": history[-6:]},
                    headers={"x-anthropic-key": own} if own else None)
-    st.session_state.messages.append({"role": "assistant", "content": "", "data": resp,
-                                      "summary": resp.get("answer") or resp.get("reason", "")})
+    st.session_state.pending = False
+    msgs.append({"role": "assistant", "content": "", "data": resp, "summary": resp.get("answer") or resp.get("reason", "")})
+    st.rerun()
 
 
 if "messages" not in st.session_state:
@@ -160,6 +175,9 @@ with st.sidebar:
         st.session_state.messages = []
         st.rerun()
 
+if prompt := st.chat_input("Ask a question about orders, customers, products, payments…"):
+    ask(prompt)
+
 if not st.session_state.messages:
     timeout = f"{info.get('statement_timeout_ms', 5000) / 1000:.0f} s"
     st.markdown(
@@ -187,9 +205,10 @@ for m in st.session_state.messages:
         else:
             render_answer(m["data"])
 
-if prompt := st.chat_input("Ask a question about orders, customers, products, payments…"):
-    ask(prompt)
-    st.rerun()
+
+if st.session_state.get("pending") and st.session_state.messages and st.session_state.messages[-1]["role"] == "user":
+    answer_pending()
+st.session_state.pending = False
 
 SB = '[data-testid="stSidebar"]'
 run_tour("askbase", [
