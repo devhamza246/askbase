@@ -215,10 +215,10 @@ SB = '[data-testid="stSidebar"]'
 run_tour("askbase", [
     {"title": "Welcome to Askbase", "body": "Ask a database a question in plain English and get the answer, the SQL behind it and a chart. "
      "This 30-second tour shows the parts worth trying. Use Next, or press Esc to skip."},
-    {"sel": f"{SB} h3", "text": "Try a question", "title": "1. Start with a suggested question",
+    {"sel": f"{SB} h3", "text": "Try a question", "wait": True, "title": "1. Start with a suggested question",
      "body": "Click any of these. They were recorded from the real model, so they answer instantly and cost nothing. "
              "Open 'More questions' below for 60 more, from easy to hard."},
-    {"sel": '[data-testid="stChatInput"]', "title": "2. Or ask your own",
+    {"sel": '[data-testid="stChatInput"]', "wait": True, "title": "2. Or ask your own",
      "body": "Type anything about orders, customers, products or payments. Follow-ups like 'and for Germany?' remember the conversation."},
     {"sel": f"{SB} h3", "text": "Try an attack", "title": "3. Try to break it",
      "body": "These prompts try to delete or leak data. Watch the guardrail stop them before the database ever sees them."},
@@ -229,4 +229,4 @@ run_tour("askbase", [
              "It stays in your browser session and is never stored."},
     {"sel": f"{SB} button", "text": "Take the tour", "title": "That's it",
      "body": "You can replay this tour any time from this button."},
-])
+], guard='[data-testid="stChatMessage"]')
