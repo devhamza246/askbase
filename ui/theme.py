@@ -203,3 +203,12 @@ def flight_strip() -> str:
     return ('<div role="status" class="ab-flight-wrap"><p class="ab-wait">Working on it: writing the SQL, checking it is read-only, running it. '
             'A new question takes about 5-15 seconds.</p>'
             f'<ol class="ab-gates ab-flight" role="list">{"".join(items)}</ol></div>')
+
+
+def scroll_top_script() -> str:
+    """Streamlit keeps a chat page scrolled to the bottom as content loads, which on the empty state pushed the headline under the
+    header. Put the page back at the top while it settles: bounded (about 8 s) and it stops at the visitor's first scroll or tap."""
+    return ("<script>(function(){const D=window.parent.document;let n=0,stop=false;"
+            "['wheel','touchstart','keydown','pointerdown'].forEach(t=>D.addEventListener(t,()=>{stop=true;},{once:true,capture:true}));"
+            "function up(){if(stop)return;D.querySelectorAll('[data-testid=\"stAppScrollToBottomContainer\"],[data-testid=\"stMain\"]')"
+            ".forEach(e=>{if(e.scrollTop>0)e.scrollTo(0,0);});if(++n<32)setTimeout(up,250);}up();})();</script>")
