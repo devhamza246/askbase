@@ -1,6 +1,7 @@
 # Askbase: Postgres (with pgvector) + API + Streamlit UI.
 #   cp .env.example .env     (set the passwords; ANTHROPIC_API_KEY enables answering)
-#   docker compose --env-file .env up -d --build
+#   docker compose --env-file .env up -d --build        (builds locally, tag "local")
+#   scripts/deploy-server.sh [FULL_SHA]                  (pulls the CI-built image for that commit; falls back to a local build)
 name: askbase
 
 services:
@@ -25,7 +26,7 @@ services:
   bootstrap:
     container_name: askbase-bootstrap
     build: .
-    image: askbase-app:latest
+    image: ghcr.io/devhamza246/askbase-app:${ASKBASE_IMAGE_TAG:-local}
     restart: "no"
     command: ["python", "-m", "app.bootstrap"]
     environment:
@@ -41,7 +42,7 @@ services:
   # The API process only ever sees the read-only URL.
   api:
     container_name: askbase-api
-    image: askbase-app:latest
+    image: ghcr.io/devhamza246/askbase-app:${ASKBASE_IMAGE_TAG:-local}
     restart: unless-stopped
     environment:
       ASKBASE_RO_URL: postgresql://askbase_ro:${ASKBASE_RO_PASSWORD}@postgres:5432/askbase
@@ -71,7 +72,7 @@ services:
 
   ui:
     container_name: askbase-ui
-    image: askbase-app:latest
+    image: ghcr.io/devhamza246/askbase-app:${ASKBASE_IMAGE_TAG:-local}
     restart: unless-stopped
     command: ["streamlit", "run", "/app/ui/app.py", "--server.port=8501", "--server.address=0.0.0.0",
               "--server.headless=true", "--client.toolbarMode=minimal", "--browser.gatherUsageStats=false",
