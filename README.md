@@ -163,6 +163,10 @@ docker compose --env-file .env up -d --build
 # UI http://localhost:8813   API http://localhost:8812/docs
 ```
 
+On the server, `scripts/deploy-server.sh [FULL_SHA]` pulls the image CI built and scanned for that commit
+(`ghcr.io/devhamza246/askbase-app:<sha>`) instead of rebuilding; it falls back to a local build, and
+`ASKBASE_IMAGE_MODE=build` forces the local build.
+
 The container runs `python -m app.bootstrap` first (idempotent): schema, a deterministic seed (400 customers, 60 products,
 2,500 orders, about 5,800 order lines), the locked-down roles and the pgvector knowledge index.
 
