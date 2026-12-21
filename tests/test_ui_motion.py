@@ -59,3 +59,21 @@ def test_content_clears_the_fixed_header():
     """Streamlit's header is 60px tall and opaque; the page must start below it or the masthead is cut off."""
     m = re.search(r"\.block-container\s*\{[^}]*padding-top:\s*([\d.]+)rem", theme.CSS)
     assert m and float(m.group(1)) * 16 >= 64
+
+
+def test_answer_scroll_script_is_gentle():
+    """The auto-scroll to a fresh answer must respect reduced motion, skip visible answers, yield to the visitor and not jump focus."""
+    import scroll
+
+    js = scroll.SCRIPT
+    assert "prefers-reduced-motion: reduce" in js
+    assert "preventScroll" in js and "scrollMarginTop" in js
+    assert "innerHeight" in js  # skipped when the answer is already on screen
+    assert "wheel" in js and "touchstart" in js  # a visitor who scrolls themselves wins
+    assert "setInterval" not in js and "tries++ > 12" in js  # bounded
+
+
+def test_app_scrolls_only_for_a_fresh_answer():
+    src = (Path(__file__).resolve().parents[1] / "ui" / "app.py").read_text()
+    assert 'st.session_state.fresh_answer = True' in src
+    assert 'st.session_state.pop("fresh_answer", False)' in src  # one-shot: a plain rerun or reload does not scroll

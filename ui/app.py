@@ -9,6 +9,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from theme import FAVICON, INK, PASS, apply_theme, flight_strip, gate_strip, scroll_top_script
+from scroll import scroll_to_result
 from tour import run_tour, tour_button
 
 API = os.environ.get("ASKBASE_API_URL", "http://localhost:8000").rstrip("/")
@@ -109,6 +110,7 @@ def answer_pending():
         resp = api("POST", "/api/ask", json={"question": question, "history": history[-6:]},
                    headers={"x-anthropic-key": own} if own else None)
     st.session_state.pending = False
+    st.session_state.fresh_answer = True  # the rerun below renders it; bring it into view once
     msgs.append({"role": "assistant", "content": "", "data": resp, "summary": resp.get("answer") or resp.get("reason", "")})
     st.rerun()
 
@@ -205,6 +207,9 @@ for m in st.session_state.messages:
             st.markdown(m["content"])
         else:
             render_answer(m["data"])
+
+if st.session_state.pop("fresh_answer", False):
+    scroll_to_result()
 
 
 if st.session_state.get("pending") and st.session_state.messages and st.session_state.messages[-1]["role"] == "user":
