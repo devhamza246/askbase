@@ -24,7 +24,8 @@ code, pre, [data-testid="stCode"] * {{ font-family:var(--mono) !important; font-
 [data-testid="stHeader"] {{ background:var(--paper); }}
 @media (max-width:1024px),(pointer:coarse) {{ html .stApp button[data-testid^="stBaseButton"], html .stApp button[role="tab"], html .stApp button[data-testid="stExpandSidebarButton"], html .stApp button[data-testid="stMainMenuButton"] {{ min-height:44px; min-width:44px; }} }}
 footer, [data-testid="stDecoration"] {{ display:none; }}
-.block-container {{ max-width:60rem; padding-top:5rem; padding-bottom:7rem; }}
+.block-container {{ max-width:60rem; padding-top:5rem; padding-bottom:13rem; }}
+/* extra room under the last answer so the auto-scroll can put its top below the fixed header */
 
 /* masthead */
 .ab-mast {{ display:flex; align-items:baseline; gap:1rem; flex-wrap:wrap; margin:0 0 2.2rem; }}
