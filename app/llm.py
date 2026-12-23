@@ -25,6 +25,11 @@ PRICING = {  # USD per million tokens (input, output); overridable by editing th
 }
 
 
+UNKNOWN_MODEL_PRICE = (10.00, 50.00)  # a model missing from the table must never look free, or the daily cap stops working
+RETRY_WAIT_S = 1.0  # one retry after a passing problem (network, rate limit, overload)
+CHARS_PER_TOKEN = 3  # deliberately low, so an estimate made before a call errs on the expensive side
+
+
 class LLMError(RuntimeError):
     pass
 
@@ -56,7 +61,7 @@ def cost_of(model: str, tokens_in: int, tokens_out: int) -> float:
     for key, (pin, pout) in PRICING.items():
         if model.startswith(key):
             return (tokens_in * pin + tokens_out * pout) / 1_000_000
-    return 0.0
+    return (tokens_in * UNKNOWN_MODEL_PRICE[0] + tokens_out * UNKNOWN_MODEL_PRICE[1]) / 1_000_000
 
 
 class LLM(Protocol):
@@ -72,6 +77,7 @@ user_key: contextvars.ContextVar[str] = contextvars.ContextVar("askbase_user_key
 
 class Budget:
     """Daily live-answer allowance (UTC day): a global spend cap plus a per-visitor limit on live calls.
+    The estimated cost of calls in flight counts too, so a burst can pass the cap by at most one call.
     Thread-safe; in-memory, so a restart resets it. Recorded (cached) answers never touch it."""
 
     def __init__(self, cap_usd: float, per_visitor_calls: int = 0):
@@ -79,6 +85,7 @@ class Budget:
         self.per_visitor_calls = per_visitor_calls
         self._day = date.today()
         self._spent = 0.0
+        self._reserved = 0.0
         self._calls: dict[str, int] = {}
         self._lock = threading.Lock()
 
@@ -86,10 +93,12 @@ class Budget:
         if date.today() != self._day:
             self._day, self._spent, self._calls = date.today(), 0.0, {}
 
-    def add(self, usd: float) -> None:
+    def settle(self, estimate_usd: float, actual_usd: float) -> None:
+        """A reserved call ended: swap its estimate for the real cost (0 when it failed)."""
         with self._lock:
             self._roll()
-            self._spent += usd
+            self._reserved = max(0.0, self._reserved - estimate_usd)
+            self._spent += actual_usd
 
     @property
     def spent(self) -> float:
@@ -100,16 +109,18 @@ class Budget:
     def exhausted(self) -> bool:
         return self.cap > 0 and self.spent >= self.cap
 
-    def reserve_live_call(self, who: str) -> None:
-        """Called just before a live (uncached) model call. Raises AllowanceUsedUp if the demo or this visitor is out."""
+    def reserve_live_call(self, who: str, estimate_usd: float = 0.0) -> None:
+        """Called just before a live (uncached) model call; settle() must follow. Raises AllowanceUsedUp if the demo or
+        this visitor is out."""
         with self._lock:
             self._roll()
-            if self.cap > 0 and self._spent >= self.cap:
+            if self.cap > 0 and self._spent + self._reserved >= self.cap:
                 raise AllowanceUsedUp("today's live-answer allowance for this public demo is used up")
             used = self._calls.get(who, 0)
             if self.per_visitor_calls and used >= self.per_visitor_calls:
                 raise AllowanceUsedUp("you have used your live answers for today")
             self._calls[who] = used + 1
+            self._reserved += estimate_usd
 
 
 class AnthropicLLM:
@@ -148,32 +159,19 @@ class AnthropicLLM:
             raise ReplayMiss("no recorded LLM response for this request (replay mode)")
         if not (byok or self.s.anthropic_key):
             raise LLMNotConfigured("ANTHROPIC_API_KEY is not set")
-        if self.budget and not byok:
-            self.budget.reserve_live_call(visitor.get())
-        payload = {"model": model, "max_tokens": max_tokens, "system": system, "temperature": 0,
-                   "messages": [{"role": "user", "content": user}]}
-        headers = {"x-api-key": byok or self.s.anthropic_key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
-        start = time.perf_counter()
-        resp = httpx.post(f"{self.base_url}/v1/messages", headers=headers, json=payload, timeout=60)
-        if resp.status_code == 400 and "temperature" in resp.text.lower():
-            payload.pop("temperature")
-            resp = httpx.post(f"{self.base_url}/v1/messages", headers=headers, json=payload, timeout=60)
-        if resp.status_code == 401:
-            raise LLMError("the Anthropic API rejected " + ("your key (401)" if byok else "the key (401)"))
-        if resp.status_code == 429:
-            raise LLMError("the Anthropic API is rate limiting requests (429); try again shortly")
-        if resp.status_code >= 400:
-            raise LLMError(f"the Anthropic API returned {resp.status_code}: {resp.text[:160]}")
-        body = resp.json()
-        text = "".join(b.get("text", "") for b in body.get("content", []))
-        usage = body.get("usage", {})
-        tin, tout = usage.get("input_tokens", 0), usage.get("output_tokens", 0)
-        reply = Reply(text, model, tin, tout, (time.perf_counter() - start) * 1000, cost_of(model, tin, tout))
+        if not self.budget or byok:
+            reply = self._send(model, system, user, max_tokens, byok)
+        else:
+            estimate, spent = cost_of(model, len(system + user) // CHARS_PER_TOKEN, max_tokens), 0.0
+            self.budget.reserve_live_call(visitor.get(), estimate)
+            try:
+                reply = self._send(model, system, user, max_tokens)
+                spent = reply.cost_usd
+            finally:
+                self.budget.settle(estimate, spent)
         if byok:
             return reply  # the visitor's own spend: not counted against the demo, not cached, not recorded
-        if self.budget:
-            self.budget.add(reply.cost_usd)
-        rec = {"key": key, "model": model, "text": text, "input_tokens": tin, "output_tokens": tout}
+        rec = {"key": key, "model": model, "text": reply.text, "input_tokens": reply.input_tokens, "output_tokens": reply.output_tokens}
         with self._lock:
             self._cache[key] = rec  # in memory: a repeated question in this process is free
             if self._cassette and self.s.record_live:  # persisted only by the recording scripts, never by the public API
@@ -184,6 +182,40 @@ class AnthropicLLM:
                 except OSError:
                     pass  # an unwritable cassette must never break an answer
         return reply
+
+    def _post(self, headers: dict, payload: dict) -> httpx.Response:
+        """One request, retried once when the problem is likely to pass."""
+        for last in (False, True):
+            try:
+                resp = httpx.post(f"{self.base_url}/v1/messages", headers=headers, json=payload, timeout=60)
+            except httpx.HTTPError as exc:
+                # A slow answer may already have been billed, and the visitor has waited long enough: retry connections only.
+                if last or not isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
+                    raise LLMError("the Anthropic API could not be reached; try again shortly") from exc
+            else:
+                if last or not (resp.status_code == 429 or resp.status_code >= 500):
+                    return resp
+            time.sleep(RETRY_WAIT_S)
+        raise AssertionError("unreachable")
+
+    def _send(self, model: str, system: str, user: str, max_tokens: int, byok: str = "") -> Reply:
+        # No temperature: current models reject it with a 400.
+        payload = {"model": model, "max_tokens": max_tokens, "system": system,
+                   "messages": [{"role": "user", "content": user}]}
+        headers = {"x-api-key": byok or self.s.anthropic_key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
+        start = time.perf_counter()
+        resp = self._post(headers, payload)
+        if resp.status_code == 401:
+            raise LLMError("the Anthropic API rejected " + ("your key (401)" if byok else "the key (401)"))
+        if resp.status_code == 429:
+            raise LLMError("the Anthropic API is rate limiting requests (429); try again shortly")
+        if resp.status_code >= 400:
+            raise LLMError(f"the Anthropic API returned {resp.status_code}: {resp.text[:160]}")
+        body = resp.json()
+        text = "".join(b.get("text", "") for b in body.get("content", []))
+        usage = body.get("usage", {})
+        tin, tout = usage.get("input_tokens", 0), usage.get("output_tokens", 0)
+        return Reply(text, model, tin, tout, (time.perf_counter() - start) * 1000, cost_of(model, tin, tout))
 
 
 @dataclass

@@ -10,6 +10,7 @@ import json
 import math
 import re
 import zlib
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -118,6 +119,7 @@ class Retriever:
         self.kb_url = kb_url
         self.embedder = embedder or HashingEmbedder()
         self._adjacency: dict[str, set[str]] | None = None
+        self._slots = threading.BoundedSemaphore(10)  # the role may hold 12 connections: wait rather than fail
 
     def _graph(self) -> dict[str, set[str]]:
         if self._adjacency is None:
@@ -133,7 +135,7 @@ class Retriever:
     def search(self, question: str, k_tables: int = 4, k_glossary: int = 4, k_examples: int = 3) -> Context:
         vec = _vec(self.embedder.embed(question))
         ctx = Context()
-        with psycopg.connect(self.kb_url, autocommit=True) as conn:
+        with self._slots, psycopg.connect(self.kb_url, autocommit=True, connect_timeout=5) as conn:
             def top(kind: str, k: int):
                 return conn.execute(
                     "SELECT ref, content, 1 - (embedding OPERATOR(askbase_meta.<=>) %s::askbase_meta.vector) AS score "

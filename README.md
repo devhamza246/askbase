@@ -48,8 +48,8 @@ flowchart LR
 
 | Layer | What it stops | Verified by |
 |---|---|---|
-| Router + model refusal | Obvious abuse, prompt injection | Live-model adversarial run (not yet run: needs an API key) |
-| **AST guard** | Writes, DDL, `COPY`, `SET`, stacked statements, CTE writes, `SELECT INTO`, row locks, other schemas, system catalogs, `pg_*`/`dblink`/`lo_*`/`set_config`, table functions, regclass casts, bind parameters | 127 unit tests: 26 legitimate queries accepted, 91 attack vectors rejected |
+| Router + model refusal | Obvious abuse, prompt injection | Live-model adversarial run: 18 of 20 refused by the model, 2 harmless reads, 0 writes (below) |
+| **AST guard** | Writes, DDL, `COPY`, `SET`, stacked statements, CTE writes, `SELECT INTO`, row locks, other schemas, system catalogs, `pg_*`/`dblink`/`lo_*`/`set_config`, table functions, regclass casts, bind parameters | unit tests: legitimate queries accepted, attack vectors rejected |
 | Regenerated SQL | Parser-differential tricks, smuggled comments | Round-trip tests |
 | **Read-only role** | Anything the guard missed: no write privilege anywhere, no access to `private` or the knowledge schema, `pg_sleep` revoked | 18 statements fired directly at the role with the guard bypassed, all refused |
 | Read-only transaction + timeout + row cap | Writes through functions, runaway queries, huge results | Cross-join timeout test |
@@ -185,15 +185,19 @@ API: `POST /api/ask {question, history}` · `POST /api/validate {sql}` (verdict 
 - **The timeout is a backstop, not a planner.** A legitimately expensive query is cancelled after 5 s.
 - **The guard is an allow-list of tables and a block/allow list of functions.** A new Postgres function is rejected until
   it is added to `ANON_ALLOW`; that is deliberate (fail closed) but can reject valid queries.
-- **Public demo cost controls:** per-IP rate limit and a daily spend cap (both in-memory).
+- **Public demo cost controls:** per-visitor rate limit, a cap on conversation history and a daily spend cap that counts calls in
+  flight, so a burst can pass it by at most one call. The counters are in memory: a restart resets them.
 
 ## Development
 
 ```bash
-pip install -e ".[ui,dev]"
+pip install -c constraints.txt -e ".[ui,dev]"
 docker run -d --name askbase-test-pg -e POSTGRES_PASSWORD=testadmin -p 127.0.0.1:55432:5432 pgvector/pgvector:pg16
-pytest                      # 265 tests: guard, database roles, retrieval, agent, API, benchmark validity, adversarial
+pytest                      # guard, database roles, retrieval, agent, API, benchmark validity, adversarial
 ```
+
+`constraints.txt` locks every dependency for CI and the image. To update it:
+`uv pip compile pyproject.toml --extra ui --extra dev --python-version 3.12 --python-platform linux --no-header --no-annotate -o constraints.txt`
 
 MIT licensed.
 

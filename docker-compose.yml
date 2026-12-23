@@ -7,6 +7,7 @@ name: askbase
 services:
   postgres:
     container_name: askbase-postgres
+    mem_limit: 512m
     image: pgvector/pgvector:pg16
     restart: unless-stopped
     environment:
@@ -25,6 +26,7 @@ services:
   # One-shot: schema, seed, roles, knowledge index. The only service that holds the admin credentials.
   bootstrap:
     container_name: askbase-bootstrap
+    mem_limit: 512m
     build: .
     image: ghcr.io/devhamza246/askbase-app:${ASKBASE_IMAGE_TAG:-local}
     restart: "no"
@@ -42,6 +44,7 @@ services:
   # The API process only ever sees the read-only URL.
   api:
     container_name: askbase-api
+    mem_limit: 512m
     image: ghcr.io/devhamza246/askbase-app:${ASKBASE_IMAGE_TAG:-local}
     restart: unless-stopped
     environment:
@@ -72,6 +75,7 @@ services:
 
   ui:
     container_name: askbase-ui
+    mem_limit: 1g
     image: ghcr.io/devhamza246/askbase-app:${ASKBASE_IMAGE_TAG:-local}
     restart: unless-stopped
     command: ["streamlit", "run", "/app/ui/app.py", "--server.port=8501", "--server.address=0.0.0.0",

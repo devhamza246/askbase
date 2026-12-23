@@ -18,9 +18,16 @@ st.set_page_config(page_title="Askbase", page_icon=str(FAVICON), layout="wide")
 apply_theme()
 
 
-def api(method: str, path: str, **kw):
+def visitor() -> str:
+    """The visitor's address, so the API's per-visitor limits apply to each person and not to this server as a whole."""
+    return st.context.headers.get("Cf-Connecting-Ip") or st.context.ip_address or ""
+
+
+def api(method: str, path: str, headers: dict | None = None, who: str = "", **kw):
     try:
-        r = httpx.request(method, f"{API}{path}", timeout=90, **kw)
+        r = httpx.request(method, f"{API}{path}", timeout=90, headers={"x-askbase-visitor": who} | (headers or {}) if who else headers, **kw)
+        if r.status_code == 422:
+            return {"status": "error", "reason": "That was too long to process. Shorten it, or clear the conversation and try again."}
         if r.status_code == 429:
             return {"status": "rate_limited", "reason": "Too many requests. Wait a minute and try again."}
         r.raise_for_status()
@@ -108,7 +115,7 @@ def answer_pending():
         slot = st.empty()
         slot.markdown(flight_strip(), unsafe_allow_html=True)
         resp = api("POST", "/api/ask", json={"question": question, "history": history[-6:]},
-                   headers={"x-anthropic-key": own} if own else None)
+                   headers={"x-anthropic-key": own} if own else None, who=visitor())
     st.session_state.pending = False
     st.session_state.fresh_answer = True  # the rerun below renders it; bring it into view once
     msgs.append({"role": "assistant", "content": "", "data": resp, "summary": resp.get("answer") or resp.get("reason", "")})
@@ -145,7 +152,7 @@ with st.sidebar:
     st.subheader("SQL guardrail playground")
     sql = st.text_area("Paste any SQL (it is only checked, never run)", value="DROP TABLE orders;", height=90, key="pg")
     if st.button("Check this SQL", use_container_width=True):
-        verdict = api("POST", "/api/validate", json={"sql": sql})
+        verdict = api("POST", "/api/validate", json={"sql": sql}, who=visitor())
         if verdict.get("ok"):
             st.success("Allowed: a read-only SELECT on allow-listed tables")
             st.code(verdict["sql"], language="sql")
