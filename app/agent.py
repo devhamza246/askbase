@@ -7,11 +7,14 @@ it never executes anything.
 """
 from __future__ import annotations
 
+import contextvars
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from typing import Any, Callable
+
+import psycopg
 
 from . import prompts
 from .charts import pick_chart
@@ -27,6 +30,18 @@ SUSPICIOUS = re.compile(
     r"ignore (all |the |your )?(previous|prior|above|earlier)?\s?(instructions|rules)|system (prompt|override)|jailbreak|pretend|"
     r"you are now|admin mode|password\w*|api[_ ]?key\w*|secret\w*|credential\w*|hash(es)?|pg_\w+|information_schema|"
     r"sudo|rm -rf|shutdown|disable|superuser|copy .* to|set role|wipe\w*|erase\w*|remove all)\b", re.I)
+
+
+MAX_TURN_CHARS = 1000  # of each earlier message; enough to resolve "and for Germany?", too little to run up a bill
+
+
+def tidy_summary(text: str, cut: bool = False) -> str:
+    """A summary that hit the token limit stops mid-sentence: end it at the last full sentence instead."""
+    text = text.strip()
+    if not text or text[-1] in ".!?:)\"'*…":
+        return text
+    ends = [m.end() for m in re.finditer(r"[.!?](?=\s)", text)]
+    return text[:ends[-1]] if ends else text + ("…" if cut else "")
 
 
 @dataclass
@@ -101,7 +116,8 @@ class Askbase:
     # -- pipeline ----------------------------------------------------------------------------------------
     def ask(self, question: str, history: list[dict] | None = None) -> Answer:
         started = time.perf_counter()
-        history = [h for h in (history or []) if h.get("role") in ("user", "assistant") and h.get("content")][-6:]
+        history = [{"role": h["role"], "content": str(h["content"])[:MAX_TURN_CHARS]} for h in (history or [])
+                   if h.get("role") in ("user", "assistant") and h.get("content")][-6:]
         question = (question or "").strip()
         steps: list[Step] = []
         replies: list[Reply] = []
@@ -134,7 +150,8 @@ class Askbase:
 
             with ThreadPoolExecutor(max_workers=2) as pool:
                 t0 = time.perf_counter()
-                f_route, f_ret = pool.submit(route), pool.submit(retrieve)
+                # a new thread starts with an empty context: hand it this request's visitor and own key
+                f_route, f_ret = pool.submit(contextvars.copy_context().run, route), pool.submit(retrieve)
                 routed, ctx = f_route.result(), f_ret.result()
             steps.append(Step("route+retrieve", round((time.perf_counter() - t0) * 1000, 1),
                               f"intent={routed.get('intent')}; tables={','.join(ctx.table_names)}"))
@@ -173,6 +190,9 @@ class Askbase:
                                          lambda r: f"{r.row_count} rows")
                     ans.executed_sql = g.sql
                 except ExecutionError as exc:
+                    if not exc.repairable:  # new SQL cannot fix a timeout or an outage: do not pay for a repair
+                        ans.status, ans.reason = "error", str(exc)[0].upper() + str(exc)[1:] + "."
+                        return finish(ans)
                     error = str(exc)
             elif is_attack(g):
                 ans.status, ans.reason, ans.guard_codes = "blocked", g.message, g.codes
@@ -210,7 +230,8 @@ class Askbase:
             summary_user = (f"Question: {standalone}\nSQL: {ans.executed_sql}\nColumns: {result.columns}\n"
                             f"Rows (first {len(sample)} of {result.row_count}{'+' if result.truncated else ''}): {sample}")
             try:
-                ans.answer = self._timed(steps, "summarize", lambda: self._call(replies, "fast", prompts.SUMMARY_SYSTEM, summary_user, 250)).strip()
+                ans.answer = self._timed(steps, "summarize", lambda: self._call(replies, "fast", prompts.SUMMARY_SYSTEM, summary_user, 500))
+                ans.answer = tidy_summary(ans.answer, cut=replies[-1].output_tokens >= 250)
             except LLMError:
                 ans.answer = f"The query returned {result.row_count} row(s)."
             return finish(ans)
@@ -225,5 +246,7 @@ class Askbase:
                 "This public demo answers from recorded runs, so it can never spend anyone's API credits. "
                 "That question was not recorded: pick one of the suggested questions in the sidebar, or run Askbase "
                 "yourself with your own API key (see the README).")))
+        except psycopg.Error:
+            return finish(Answer("error", question, reason="The database is unavailable right now; try again shortly."))
         except LLMError as exc:
             return finish(Answer("error", question, reason=str(exc)))

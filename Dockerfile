@@ -2,12 +2,12 @@ FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 WORKDIR /app
-COPY pyproject.toml README.md ./
+COPY pyproject.toml constraints.txt README.md ./
 COPY app ./app
 COPY benchmark ./benchmark
 COPY ui ./ui
 COPY .streamlit ./.streamlit
-RUN pip install ".[ui]" && useradd --create-home --uid 10002 askbase
+RUN pip install -c constraints.txt ".[ui]" && useradd --create-home --uid 10002 askbase
 USER askbase
 EXPOSE 8000 8501
 # Schema, roles and seed data are created by the one-shot `bootstrap` service (python -m app.bootstrap), not here.

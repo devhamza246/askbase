@@ -25,6 +25,8 @@ def settings():
             conn.execute("DROP DATABASE IF EXISTS askbase_test WITH (FORCE)")
             conn.execute("CREATE DATABASE askbase_test")
     except psycopg.OperationalError as exc:
+        if os.environ.get("CI"):  # a green CI run must mean these tests ran
+            pytest.fail(f"no test Postgres in CI: {exc}")
         pytest.skip(f"no test Postgres at ASKBASE_TEST_ADMIN_URL: {exc}")
     admin = _swap_db(ADMIN, "askbase_test")
     s = Settings(admin_url=admin, ro_url=_swap_db(ADMIN, "askbase_test", "askbase_ro"), ro_password=PASSWORD,

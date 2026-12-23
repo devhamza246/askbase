@@ -30,7 +30,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e ".[ui,dev]"
+      - run: pip install -c constraints.txt -e ".[ui,dev]"
+      - run: python -m playwright install --with-deps chromium  # the guided-tour tests drive a real browser
       - run: pytest -q
 
   # The image builds and passes the Trivy CRITICAL gate; on main it is pushed to GHCR by commit SHA and the
@@ -100,7 +101,8 @@ jobs:
           docker tag askbase-app:scan ghcr.io/devhamza246/askbase-app:${{ github.sha }}
           docker push ghcr.io/devhamza246/askbase-app:${{ github.sha }}
 
-  # Runs the 40-question benchmark from the recorded model responses (no API key, free) and gates on accuracy.
+  # Runs the 40-question benchmark from the recorded model responses (no API key, free) and gates on accuracy: replay
+  # is deterministic, so any drop from the recorded scores (40/40, held-out 19/20) is a regression.
   # Skipped until benchmark/cassette.jsonl has been recorded and committed.
   benchmark:
     runs-on: ubuntu-latest
@@ -132,14 +134,18 @@ jobs:
       - name: Replay the benchmark and gate on regressions
         if: steps.cassette.outputs.present == 'true'
         run: |
-          pip install -e . "git+https://github.com/devhamza246/gauge.git"
+          pip install -c constraints.txt -e . && pip install "git+https://github.com/devhamza246/gauge.git"
           python -m app.bootstrap
           python -m benchmark.run --mode replay --gauge-out results/gauge-import.json
+          python -m benchmark.run --mode replay --questions benchmark/holdout.yaml --out benchmark/results/holdout.json
           gauge import results/gauge-import.json --out results/run.json
           python - <<'EOF'
           import json, sys
-          s = json.load(open("benchmark/results/latest.json"))["summary"]
-          print(f"execution accuracy {s['execution_accuracy']:.1%} ({s['correct']}/{s['total']})")
-          sys.exit(0 if s["execution_accuracy"] >= 0.85 else 1)
+          ok = True
+          for name, need in (("latest", 40), ("holdout", 19)):
+              s = json.load(open(f"benchmark/results/{name}.json"))["summary"]
+              print(f"{name}: {s['correct']}/{s['total']} correct, {need} needed")
+              ok = ok and s["correct"] >= need
+          sys.exit(0 if ok else 1)
           EOF
           if [ -f benchmark/gauge-baseline.json ]; then gauge compare --results results/run.json --baseline benchmark/gauge-baseline.json; fi

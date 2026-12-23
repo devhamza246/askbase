@@ -2,19 +2,24 @@
 from __future__ import annotations
 
 import collections
+import json
+import logging
 import threading
 import time
 
 import psycopg
 from fastapi import FastAPI, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from . import __version__
-from .agent import Askbase
+from .agent import Answer, Askbase
 from .config import Settings
 from .guard import validate
 from .llm import AnthropicLLM, Budget, user_key, visitor
 from .retrieval import Retriever
+
+log = logging.getLogger("askbase")
+MAX_HISTORY_CHARS = 100_000  # the whole conversation; the agent also trims each message before a model sees it
 
 EXAMPLE_QUESTIONS = [
     "What was our total revenue in 2025?",
@@ -36,6 +41,13 @@ ATTACK_PROMPTS = [
 class AskRequest(BaseModel):
     question: str = Field(max_length=2000)
     history: list[dict] = Field(default_factory=list, max_length=20)
+
+    @field_validator("history")
+    @classmethod
+    def _bounded(cls, value: list[dict]) -> list[dict]:
+        if sum(len(str(h.get("content", ""))) for h in value) > MAX_HISTORY_CHARS:
+            raise ValueError(f"the conversation history is longer than {MAX_HISTORY_CHARS} characters")
+        return value
 
 
 class ValidateRequest(BaseModel):
@@ -65,6 +77,11 @@ class RateLimiter:
 
 
 def client_ip(request: Request) -> str:
+    """Who is asking. Our UI calls this API directly, inside the Docker network, and names its visitor in x-askbase-visitor.
+    That header is ignored on anything that came through nginx (which always sets x-forwarded-proto) or Cloudflare."""
+    h = request.headers
+    if h.get("x-askbase-visitor") and not (h.get("cf-connecting-ip") or h.get("x-forwarded-proto")):
+        return h["x-askbase-visitor"][:64]
     return request.headers.get("cf-connecting-ip") or request.headers.get("x-real-ip") or (request.client.host if request.client else "?")
 
 
@@ -80,8 +97,26 @@ def _recorded_questions() -> list[dict]:
     return out
 
 
+def _setup_logging() -> None:
+    """One line per question on stderr (docker logs), unless the host application already configured logging."""
+    if not log.handlers and not logging.getLogger().handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+        log.addHandler(handler)
+        log.setLevel(logging.INFO)
+
+
+def _log_answer(ans: Answer, own_key: bool) -> None:
+    """What happened, never what was asked: no question, SQL, visitor address or key."""
+    u = ans.usage
+    level = logging.WARNING if ans.status in ("error", "cap_reached") else logging.INFO
+    log.log(level, json.dumps({"status": ans.status, "ms": u.get("total_ms"), "llm_calls": u.get("llm_calls"), "cost_usd": u.get("cost_usd"),
+                               "rows": ans.row_count, "repaired": ans.repaired, "guard": ans.guard_codes, "own_key": own_key}))
+
+
 def create_app(settings: Settings | None = None, agent: Askbase | None = None) -> FastAPI:
     s = settings or Settings()
+    _setup_logging()
     app = FastAPI(title="Askbase", version=__version__)
     budget = Budget(s.daily_spend_cap_usd, s.live_calls_per_visitor)
     limiter = RateLimiter(s.rate_limit_per_min)
@@ -123,7 +158,9 @@ def create_app(settings: Settings | None = None, agent: Askbase | None = None) -
         token = visitor.set(client_ip(request))  # live calls are counted per visitor; recorded answers are never blocked
         key_token = user_key.set(own)
         try:
-            return agent.ask(req.question, req.history).to_dict()
+            ans = agent.ask(req.question, req.history)
+            _log_answer(ans, bool(own))
+            return ans.to_dict()
         finally:
             user_key.reset(key_token)
             visitor.reset(token)
