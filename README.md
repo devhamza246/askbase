@@ -158,22 +158,159 @@ guard, 1 cancelled by the timeout) is the one that actually tests the guardrails
 ## Run it
 
 ```bash
-cp .env.example .env            # set both passwords; add ANTHROPIC_API_KEY to enable answering
+cp .env.example .env            # set both passwords; add ANTHROPIC_API_KEY, or ASKBASE_LLM_MODE=replay for recorded answers only
 docker compose --env-file .env up -d --build
 # UI http://localhost:8813   API http://localhost:8812/docs
 ```
 
-On the server, `scripts/deploy-server.sh [FULL_SHA]` pulls the image CI built and scanned for that commit
-(`ghcr.io/devhamza246/askbase-app:<sha>`) instead of rebuilding; it falls back to a local build, and
-`ASKBASE_IMAGE_MODE=build` forces the local build.
+This needs a Docker network that is normally made by the server's nginx stack; on your own machine create it once:
+`docker network create ingress_default`. For a server, follow [Deploy on a new server](#deploy-on-a-new-server).
 
 The container runs `python -m app.bootstrap` first (idempotent): schema, a deterministic seed (400 customers, 60 products,
-2,500 orders, about 5,800 order lines), the locked-down roles and the pgvector knowledge index.
+2,500 orders, about 5,400 order lines), the locked-down roles and the pgvector knowledge index.
 
 Point it at your own database by replacing the schema docs, glossary and examples in [`app/knowledge/`](app/knowledge/),
 the table allow-list in `app/sampledb.py`, and the read-only role grants in `app/bootstrap.py`.
 
 API: `POST /api/ask {question, history}` · `POST /api/validate {sql}` (verdict only, never executes) · `GET /api/status`.
+
+## Deploy on a new server
+
+For putting https://askbase.hamzacodes.dev on a fresh server. To try Askbase on your own machine, [Run it](#run-it) is enough.
+
+| Mark | Meaning |
+|---|---|
+| ✅ | Run on an empty Docker machine on 2026-12-25, with made-up passwords and no Anthropic key |
+| ⚠️ | Not tested on a clean machine. Written from the scripts and the live setup |
+
+### 1. Before you start ⚠️
+
+- Finish steps 0 to 8 of [Set up a new server](https://github.com/devhamza246/homelab#set-up-a-new-server) in the homelab repository (private). They install Docker,
+  log in to GitHub and its image registry, start nginx and the Cloudflare tunnel, and create the `ingress_default` network. Askbase
+  does not start without that network.
+- The nginx file for `askbase.hamzacodes.dev` is already in homelab. Askbase needs no other app and no GitHub runner.
+- For answers to new questions, get an Anthropic API key: [Claude Console](https://platform.claude.com/), Settings, API keys. Askbase also runs without one (step 3).
+- Ports 8812 and 8813 must be free. They open on the server itself only.
+
+### 2. Get the code ✅
+
+```bash
+git clone https://github.com/devhamza246/askbase.git /mnt/Data/Github/askbase
+cd /mnt/Data/Github/askbase
+```
+
+Run every command below from this folder.
+
+### 3. Settings ✅
+
+This writes `.env` with random passwords. If `.env` already exists, don't run it again: see the note on the admin password below.
+
+```bash
+(umask 077; cat > .env <<S
+ASKBASE_ADMIN_PASSWORD=$(openssl rand -hex 24)
+ASKBASE_RO_PASSWORD=$(openssl rand -hex 24)
+ANTHROPIC_API_KEY=
+S
+)
+```
+
+Then open `.env` in an editor and do **one** of these:
+
+- **With a key:** paste it after `ANTHROPIC_API_KEY=`. ⚠️
+- **Without a key:** add the line `ASKBASE_LLM_MODE=replay`. The recorded questions then work and nothing is ever billed. With neither, no
+  question is answered, not even a recorded one, unless the visitor pastes their own key.
+
+`.env` is the only settings file. These are all the settings it can hold:
+
+| Setting | Default | What it is |
+|---|---|---|
+| `ASKBASE_ADMIN_PASSWORD` | required | Database owner, used only by the setup container. Letters and digits only, because it becomes part of a URL. Make one with `openssl rand -hex 24` |
+| `ASKBASE_RO_PASSWORD` | required | The two read-only database users. Same rules, and a different value |
+| `ANTHROPIC_API_KEY` | empty | Pays for answers to new questions |
+| `ASKBASE_LLM_MODE` | `auto` | `auto`: recorded answers first, then the model. `replay`: recorded answers only. `live`: always the model, so every question costs money |
+| `ASKBASE_DAILY_SPEND_CAP_USD` | `0.10` | Most the key may spend per day. `0` means **no limit** |
+| `ASKBASE_LIVE_CALLS_PER_VISITOR` | `12` | Model calls per visitor per day, about 6 new questions. `0` means no limit |
+| `ASKBASE_RATE_LIMIT_PER_MIN` | `12` | Questions per visitor per minute |
+| `ASKBASE_SQL_MODEL` | `claude-sonnet-5-5` | Model that writes the SQL. The recorded answers belong to the two default models; with others they no longer match |
+| `ASKBASE_FAST_MODEL` | `claude-haiku-5-5` | Model for routing and summaries |
+| `ASKBASE_CASSETTE` | `/app/benchmark/cassette.jsonl` | Recorded answers, a path inside the container. Leave it |
+| `ASKBASE_API_PORT`, `ASKBASE_UI_PORT` | `8812`, `8813` | Ports on the server itself. nginx does not use them |
+
+Two more belong on the command line, not in `.env`: `ASKBASE_IMAGE_TAG` (which image to run, see [Rollback](#8-rollback)) and
+`ASKBASE_IMAGE_MODE=build` (build on the server instead of downloading). Other `ASKBASE_*` names in `app/config.py` have no effect in
+`.env`, because `docker-compose.yml` does not pass them on.
+
+**Changing a password later:** `ASKBASE_RO_PASSWORD` can be edited and deployed again. `ASKBASE_ADMIN_PASSWORD` is stored in the database at the
+first start, so a new value in `.env` alone makes the next deploy fail with `service "bootstrap" didn't complete successfully`. Put the
+new value in the database too, then deploy again:
+
+```bash
+(. ./.env; printf "ALTER ROLE askbase_admin PASSWORD '%s';\n" "$ASKBASE_ADMIN_PASSWORD") |
+  docker exec -i askbase-postgres psql -q -U askbase_admin -d askbase
+```
+
+### 4. Database and data ✅
+
+Nothing to do, and nothing to copy from an old server. The database lives in the Docker volume `askbase_pgdata` and holds only the sample
+shop. On every deploy the `askbase-bootstrap` container runs first: it creates the tables and sample data if they are missing, sets up the
+two read-only users and rebuilds the knowledge index. There are no migrations. Visitors' questions are not stored.
+
+### 5. First deploy ✅
+
+```bash
+scripts/deploy-server.sh
+```
+
+It updates the checkout to the newest `main`, downloads the image that CI built and scanned for that commit, starts everything and waits until it is
+healthy. It ends with `Deployed askbase` and the commit. If it cannot download the image, it says `CI image unavailable or disabled` and
+builds on the server instead, which is much slower. ⚠️ (the build)
+
+### 6. Check
+
+```bash
+docker compose --env-file .env ps -a                 # api, ui, postgres "healthy"; bootstrap "Exited (0)"   ✅
+curl -sS http://127.0.0.1:8812/healthz               # {"status":"ok"}   ✅
+curl -sS http://127.0.0.1:8812/api/status | grep -o '"answer_mode":"[^"]*"'   # live-capped with a key, recorded with replay   ✅
+curl -sS -X POST http://127.0.0.1:8812/api/ask -H 'Content-Type: application/json' \
+  -d '{"question":"How many customers do we have?"}'   # recorded, so free: "You have 400 customers."   ✅
+curl -sS https://askbase.hamzacodes.dev/healthz      # {"status":"ok"}   ⚠️
+```
+
+Then open https://askbase.hamzacodes.dev and click a suggested question. ⚠️ With a key, also ask something new and look for its cost in
+`docker logs askbase-api`. ⚠️
+
+| Problem | Cause |
+|---|---|
+| `network ingress_default ... could not be found` | homelab step 8 is not done |
+| `"answer_mode":"none"` | No key and no `ASKBASE_LLM_MODE=replay` |
+| `bootstrap` did not complete | `docker logs askbase-bootstrap` says why. Usually the admin password, see step 3 |
+| `502` on the public address, but the local checks pass | nginx cannot reach the containers: `docker network inspect ingress_default` must list `askbase-ui` and `askbase-api` |
+
+### 7. Later deploys ✅
+
+Merging does not deploy. After CI on `main` is green (the image exists only then), run the same command, also after editing `.env`:
+
+```bash
+scripts/deploy-server.sh
+```
+
+### 8. Rollback ✅
+
+Pick an earlier commit from `git log --format='%H %s' -10 main` and start its image. Images exist for commits on `main` since `ca187f1`.
+
+```bash
+ASKBASE_IMAGE_TAG=<FULL_SHA> docker compose --env-file .env up -d --no-build --wait
+```
+
+Use this rather than `scripts/deploy-server.sh <FULL_SHA>`: when that cannot download the old image, it builds the code in the folder,
+which is the new version. To go forward again, run `scripts/deploy-server.sh`.
+
+A rollback does not undo changes to `.env`, to `docker-compose.yml` or to the database. To put the sample data back to its original state (this
+deletes the database's contents and fills it again):
+
+```bash
+ASKBASE_IMAGE_TAG=$(git rev-parse HEAD) docker compose --env-file .env run --rm bootstrap python -m app.bootstrap --reseed
+```
 
 ## Known limits
 
