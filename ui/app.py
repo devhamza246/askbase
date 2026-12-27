@@ -8,13 +8,14 @@ import plotly.express as px
 import streamlit as st
 import streamlit.components.v1 as components
 
+from listing import PORTFOLIO, TITLE
 from theme import FAVICON, INK, PASS, apply_theme, flight_strip, gate_strip, scroll_top_script
 from scroll import scroll_to_result
 from tour import run_tour, tour_button
 
 API = os.environ.get("ASKBASE_API_URL", "http://localhost:8000").rstrip("/")
 
-st.set_page_config(page_title="Askbase", page_icon=str(FAVICON), layout="wide")
+st.set_page_config(page_title=TITLE, page_icon=str(FAVICON), layout="wide")
 apply_theme()
 
 
@@ -125,7 +126,8 @@ def answer_pending():
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-st.markdown('<header class="ab-mast"><h1>ask<span>base</span></h1><p>Ask your database in plain English. Read-only by design, and the SQL is always shown.</p></header>',
+st.markdown('<header class="ab-mast"><h1>ask<span>base</span></h1><p>Ask your database in plain English. Read-only by design, and the SQL is always shown. '
+            f'Built by <a href="{PORTFOLIO}" target="_blank" rel="noopener">Hamza Hameed</a>.</p></header>',
             unsafe_allow_html=True)
 with st.spinner("Connecting to the demo…"):
     info = status()

@@ -7,7 +7,7 @@ COPY app ./app
 COPY benchmark ./benchmark
 COPY ui ./ui
 COPY .streamlit ./.streamlit
-RUN pip install -c constraints.txt ".[ui]" && useradd --create-home --uid 10002 askbase
+RUN pip install -c constraints.txt ".[ui]" && python ui/listing.py && useradd --create-home --uid 10002 askbase
 USER askbase
 EXPOSE 8000 8501
 # Schema, roles and seed data are created by the one-shot `bootstrap` service (python -m app.bootstrap), not here.
