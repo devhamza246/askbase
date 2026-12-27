@@ -32,6 +32,7 @@ footer, [data-testid="stDecoration"] {{ display:none; }}
 .ab-mast h1 {{ font:800 1.55rem/1 var(--sans); letter-spacing:-.03em; margin:0; padding:0; }}
 .ab-mast h1 span {{ color:var(--pass); }}
 .ab-mast p {{ margin:0; color:var(--steel); font-size:.95rem; }}
+.ab-mast p a {{ color:var(--pass); }}
 
 /* empty state */
 .ab-hero h2 {{ font:800 clamp(2rem,5.2vw,3.5rem)/1.02 var(--sans); letter-spacing:-.04em; margin:0 0 1rem; padding:0; max-width:13em; }}
