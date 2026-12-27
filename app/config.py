@@ -20,7 +20,7 @@ class Settings:
     ro_url: str = field(default_factory=lambda: os.environ.get("ASKBASE_RO_URL", ""))
     ro_password: str = field(default_factory=lambda: os.environ.get("ASKBASE_RO_PASSWORD", ""))
     anthropic_key: str = field(default_factory=lambda: os.environ.get("ANTHROPIC_API_KEY", ""))
-    sql_model: str = field(default_factory=lambda: os.environ.get("ASKBASE_SQL_MODEL", "claude-sonnet-5-5"))
+    sql_model: str = field(default_factory=lambda: os.environ.get("ASKBASE_SQL_MODEL", "claude-sonnet-5-6"))
     fast_model: str = field(default_factory=lambda: os.environ.get("ASKBASE_FAST_MODEL", "claude-haiku-5-5"))
     repair_model: str = field(default_factory=lambda: os.environ.get("ASKBASE_REPAIR_MODEL", ""))  # "" = same as sql_model
     llm_mode: str = field(default_factory=lambda: os.environ.get("ASKBASE_LLM_MODE", "auto"))  # auto|live|replay

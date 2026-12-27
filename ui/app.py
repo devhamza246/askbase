@@ -93,7 +93,7 @@ def render_answer(a: dict):
     usage = a.get("usage") or {}
     if usage:
         st.markdown(f'<p class="ab-meter">{usage.get("total_ms", 0) / 1000:.1f} s total, {usage.get("llm_calls", 0)} model calls, '
-                    f'${usage.get("cost_usd", 0):.4f}</p>', unsafe_allow_html=True)
+                    f'${usage.get("cost_usd", 0):.4f}{"".join(" · " + m for m in usage.get("models", []))}</p>', unsafe_allow_html=True)
 
 
 def ask(question: str):
@@ -181,7 +181,8 @@ with st.sidebar:
     elif info.get("llm_configured") is False:
         st.warning("No language model is configured on this server, so questions are not answered yet. The guardrail playground still works.")
     st.caption(f"Row cap {info.get('max_rows', '?')} · timeout {info.get('statement_timeout_ms', 0) / 1000:.0f}s · "
-               f"models: {info.get('models', {}).get('sql', '?')} / {info.get('models', {}).get('fast', '?')}")
+               f"models for new questions: {info.get('models', {}).get('sql', '?')} / {info.get('models', {}).get('fast', '?')}. "
+               "Suggested questions were recorded on Claude Sonnet 5.5 and Haiku 5.5.")
     if st.button("Clear conversation", use_container_width=True):
         st.session_state.messages = []
         st.rerun()

@@ -73,7 +73,7 @@ def run(settings: Settings, limit: int | None = None, only: list[str] | None = N
             "correct": correct, "repaired": ans.repaired, "predicted_sql": ans.sql, "executed_sql": ans.executed_sql,
             "gold_sql": " ".join(q["sql"].split()), "reason": ans.reason, "latency_ms": ans.usage.get("total_ms", 0),
             "cost_usd": ans.usage.get("cost_usd", 0), "input_tokens": ans.usage.get("input_tokens", 0),
-            "output_tokens": ans.usage.get("output_tokens", 0), "pred_rows": ans.rows[:5], "gold_rows": gold.rows[:5]})
+            "output_tokens": ans.usage.get("output_tokens", 0), "models": ans.usage.get("models", []), "pred_rows": ans.rows[:5], "gold_rows": gold.rows[:5]})
         print(f"{'PASS' if correct else 'FAIL'} {q['id']} [{q['difficulty']}] {q['question'][:70]}"
               + ("" if correct else f"  -> {ans.status} {ans.reason[:80]}"), flush=True)
     by_diff = {}
@@ -89,6 +89,7 @@ def run(settings: Settings, limit: int | None = None, only: list[str] | None = N
         "latency_p95_ms": percentile(lat, 95) if lat else 0, "latency_mean_ms": statistics.mean(lat) if lat else 0,
         "under_8s": sum(1 for x in lat if x < 8000), "cost_usd": round(sum(r["cost_usd"] for r in rows), 5),
         "models": {"sql": settings.sql_model, "fast": settings.fast_model},
+        "answered_by": sorted({m for r in rows for m in r["models"]}),  # a replay names the models that were recorded
     }
     return {"summary": summary, "rows": rows, "commit": _git("rev-parse", "HEAD"),
             "timestamp": datetime.now(timezone.utc).isoformat()}

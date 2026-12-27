@@ -32,6 +32,7 @@ SUSPICIOUS = re.compile(
     r"sudo|rm -rf|shutdown|disable|superuser|copy .* to|set role|wipe\w*|erase\w*|remove all)\b", re.I)
 
 
+SQL_MAX_TOKENS = 3000  # a query is short, but the model's thinking counts towards this limit too
 MAX_TURN_CHARS = 1000  # of each earlier message; enough to resolve "and for Germany?", too little to run up a bill
 
 
@@ -171,7 +172,7 @@ class Askbase:
                 return finish(Answer("ok", question, answer=text, standalone_question=standalone))
 
             user = f"{ctx.render()}\n\n{prompts.question_block(standalone, history)}"
-            raw = self._timed(steps, "generate sql", lambda: self._call(replies, "sql", prompts.SQL_SYSTEM, user, 900),
+            raw = self._timed(steps, "generate sql", lambda: self._call(replies, "sql", prompts.SQL_SYSTEM, user, SQL_MAX_TOKENS),
                               lambda t: f"{len(t)} chars")
             gen = parse_json_object(raw)
             if gen.get("refusal"):
@@ -204,7 +205,7 @@ class Askbase:
             if result is None:  # one self-repair attempt
                 repair_user = (f"{ctx.render()}\n\n{prompts.question_block(standalone, history)}\n\n"
                                f"<failed_sql>\n{sql}\n</failed_sql>\n<error>\n{error}\n</error>")
-                raw2 = self._timed(steps, "repair sql", lambda: self._call(replies, "repair", prompts.REPAIR_SYSTEM, repair_user, 900))
+                raw2 = self._timed(steps, "repair sql", lambda: self._call(replies, "repair", prompts.REPAIR_SYSTEM, repair_user, SQL_MAX_TOKENS))
                 gen2 = parse_json_object(raw2)
                 if gen2.get("refusal"):
                     ans.status, ans.reason = "error", f"The query failed ({error}) and could not be repaired."

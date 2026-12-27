@@ -1,6 +1,6 @@
 # askbase
 Purpose: Text-to-SQL agent over Postgres: read-only, SQL shown, every query validated on its AST.
-Stack: Python 3.10+, FastAPI, sqlglot, pgvector, Streamlit UI, Claude Sonnet 5.5 / Haiku 5.5, Docker.
+Stack: Python 3.10+, FastAPI, sqlglot, pgvector, Streamlit UI, Claude Sonnet 5.6 / Haiku 5.5, Docker.
 
 ## Commands
 - Install: `pip install -e ".[ui,dev]"`
@@ -11,6 +11,7 @@ Stack: Python 3.10+, FastAPI, sqlglot, pgvector, Streamlit UI, Claude Sonnet 5.5
 
 ## Conventions
 - The guard (parse, validate, forced LIMIT, regenerated SQL, read-only role askbase_ro) is the core; never trust model SQL.
+- SQL is written live by Sonnet 5.6, but every recording (and so every benchmark score) is from Sonnet 5.5. `RECORDED_ON` in app/llm.py lets 5.6 replay them; remove it once 5.6 is recorded.
 - Demo spends about $0.10/day; recorded questions replay free. Keys are per-request, never stored or logged.
 - Deploy is manual on the server after merge (rebuild images).
 

@@ -22,7 +22,13 @@ from .config import Settings
 PRICING = {  # USD per million tokens (input, output); overridable by editing this table
     "claude-haiku-5-5": (0.10, 0.50),
     "claude-sonnet-5-5": (2.00, 10.00),
+    "claude-sonnet-5-6": (2.00, 10.00),
 }
+# Thinking effort, sent only for the models named here; the others keep the API's default.
+EFFORT = {"claude-sonnet-5-6": "medium"}
+# Model -> the model its recorded answers came from. A question with no recording of its own replays the older one, free and under
+# the older model's name, so changing the model does not turn every suggested question into a paid call.
+RECORDED_ON = {"claude-sonnet-5-6": "claude-sonnet-5-5"}
 
 
 UNKNOWN_MODEL_PRICE = (10.00, 50.00)  # a model missing from the table must never look free, or the daily cap stops working
@@ -31,7 +37,7 @@ CHARS_PER_TOKEN = 3  # deliberately low, so an estimate made before a call errs 
 
 
 class LLMError(RuntimeError):
-    pass
+    cost_usd = 0.0  # what the failed call was billed, when the API answered but the reply was unusable
 
 
 class LLMNotConfigured(LLMError):
@@ -152,8 +158,11 @@ class AnthropicLLM:
         model = self.model_for(role)
         key = self._key(model, system, user)
         hit = self._cache.get(key)
+        # Not while recording: that run exists to get this model's own answers.
+        if not hit and model in RECORDED_ON and (self.s.llm_mode == "replay" or not self.s.record_live):
+            hit = self._cache.get(self._key(RECORDED_ON[model], system, user))
         if hit and self.s.llm_mode != "live":
-            return Reply(hit["text"], model, hit["input_tokens"], hit["output_tokens"], 0.0, 0.0, cached=True)
+            return Reply(hit["text"], hit["model"], hit["input_tokens"], hit["output_tokens"], 0.0, 0.0, cached=True)
         byok = user_key.get()
         if self.s.llm_mode == "replay" and not byok:
             raise ReplayMiss("no recorded LLM response for this request (replay mode)")
@@ -167,6 +176,9 @@ class AnthropicLLM:
             try:
                 reply = self._send(model, system, user, max_tokens)
                 spent = reply.cost_usd
+            except LLMError as exc:
+                spent = exc.cost_usd
+                raise
             finally:
                 self.budget.settle(estimate, spent)
         if byok:
@@ -202,6 +214,8 @@ class AnthropicLLM:
         # No temperature: current models reject it with a 400.
         payload = {"model": model, "max_tokens": max_tokens, "system": system,
                    "messages": [{"role": "user", "content": user}]}
+        if model in EFFORT:
+            payload["output_config"] = {"effort": EFFORT[model]}
         headers = {"x-api-key": byok or self.s.anthropic_key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
         start = time.perf_counter()
         resp = self._post(headers, payload)
@@ -215,7 +229,13 @@ class AnthropicLLM:
         text = "".join(b.get("text", "") for b in body.get("content", []))
         usage = body.get("usage", {})
         tin, tout = usage.get("input_tokens", 0), usage.get("output_tokens", 0)
-        return Reply(text, model, tin, tout, (time.perf_counter() - start) * 1000, cost_of(model, tin, tout))
+        cost, stop = cost_of(model, tin, tout), body.get("stop_reason")
+        if stop == "refusal" or (stop == "max_tokens" and not text):  # thinking counts towards max_tokens and can use all of it
+            error = LLMError("the model declined to answer this question" if stop == "refusal"
+                             else "the model ran out of room before it could answer; try a simpler question")
+            error.cost_usd = cost
+            raise error
+        return Reply(text, model, tin, tout, (time.perf_counter() - start) * 1000, cost)
 
 
 @dataclass
