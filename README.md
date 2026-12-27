@@ -8,7 +8,7 @@ physically cannot write. Ask a business question and you get an explained answer
 Ask it to `DROP TABLE orders` and you get a refusal that says exactly why.
 
 **Live:** https://askbase.hamzacodes.dev. The 60 suggested questions and the attacks were run by the real model (Claude Sonnet 5.5 and
-Haiku 5.5), recorded, and are replayed free against the live database. **Any other question is answered live** by the real model within a
+Haiku 5.5), recorded, and are replayed free against the live database. **Any other question is answered live** by Claude Sonnet 5.6 and Haiku 5.5 within a
 small daily allowance (about $0.10 a day for the whole demo, about 6 new questions per visitor); when it runs out the recorded questions
 keep working. Or paste **your own Anthropic key** in the sidebar: it is sent per request, held in your session's memory only, never
 stored, logged or recorded, and your questions then don't use the demo's allowance. The SQL-guardrail playground accepts any SQL.
@@ -75,6 +75,10 @@ The one non-blocked case is a self cross-join: a legitimate `SELECT` that the 5-
 This measures the guardrails, not Claude's own refusals; the live-model variant is `python -m benchmark.adversarial --live`.
 
 ## Benchmark: 40 questions, execution accuracy
+
+> **These scores are Claude Sonnet 5.5's.** Since 2026-12-27 new questions are answered by Claude Sonnet 5.6, which has **not** been run on this benchmark,
+> the held-out set or the live attack prompts. The CI replay re-runs the 5.5 recordings, so it checks the code around the model, not 5.6.
+> To score 5.6 (paid, about $1): `bash scripts/run_benchmark.sh --adversarial`, which records 5.6's own answers.
 
 [`benchmark/questions.yaml`](benchmark/questions.yaml): 12 easy, 16 medium, 12 hard questions, each with a gold query written
 against the documented business definitions. A prediction is correct when its **result set** equals the gold result set
@@ -231,7 +235,7 @@ Then open `.env` in an editor and do **one** of these:
 | `ASKBASE_DAILY_SPEND_CAP_USD` | `0.10` | Most the key may spend per day. `0` means **no limit** |
 | `ASKBASE_LIVE_CALLS_PER_VISITOR` | `12` | Model calls per visitor per day, about 6 new questions. `0` means no limit |
 | `ASKBASE_RATE_LIMIT_PER_MIN` | `12` | Questions per visitor per minute |
-| `ASKBASE_SQL_MODEL` | `claude-sonnet-5-5` | Model that writes the SQL. The recorded answers belong to the two default models; with others they no longer match |
+| `ASKBASE_SQL_MODEL` | `claude-sonnet-5-6` | Model that writes the SQL. The recorded answers were made with `claude-sonnet-5-5`; they replay free with that model and with the default, but not with any other. To go back to 5.5, set it here and deploy again |
 | `ASKBASE_FAST_MODEL` | `claude-haiku-5-5` | Model for routing and summaries |
 | `ASKBASE_CASSETTE` | `/app/benchmark/cassette.jsonl` | Recorded answers, a path inside the container. Leave it |
 | `ASKBASE_API_PORT`, `ASKBASE_UI_PORT` | `8812`, `8813` | Ports on the server itself. nginx does not use them |

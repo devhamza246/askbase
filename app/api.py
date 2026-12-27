@@ -111,7 +111,7 @@ def _log_answer(ans: Answer, own_key: bool) -> None:
     u = ans.usage
     level = logging.WARNING if ans.status in ("error", "cap_reached") else logging.INFO
     log.log(level, json.dumps({"status": ans.status, "ms": u.get("total_ms"), "llm_calls": u.get("llm_calls"), "cost_usd": u.get("cost_usd"),
-                               "rows": ans.row_count, "repaired": ans.repaired, "guard": ans.guard_codes, "own_key": own_key}))
+                               "rows": ans.row_count, "repaired": ans.repaired, "guard": ans.guard_codes, "own_key": own_key, "models": u.get("models")}))
 
 
 def create_app(settings: Settings | None = None, agent: Askbase | None = None) -> FastAPI:
