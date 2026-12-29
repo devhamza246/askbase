@@ -18,6 +18,7 @@ from typing import Callable, Protocol
 import httpx
 
 from .config import Settings
+from .service_status import report, state_of
 
 PRICING = {  # USD per million tokens (input, output); overridable by editing this table
     "claude-haiku-5-5": (0.10, 0.50),
@@ -219,6 +220,8 @@ class AnthropicLLM:
         headers = {"x-api-key": byok or self.s.anthropic_key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
         start = time.perf_counter()
         resp = self._post(headers, payload)
+        if not byok:  # a visitor's own key is their business
+            report("claude", "ok" if resp.status_code < 400 else state_of(resp.status_code, resp.text))
         if resp.status_code == 401:
             raise LLMError("the Anthropic API rejected " + ("your key (401)" if byok else "the key (401)"))
         if resp.status_code == 429:
