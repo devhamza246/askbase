@@ -14,6 +14,8 @@ keep working. Or paste **your own Anthropic key** in the sidebar: it is sent per
 stored, logged or recorded, and your questions then don't use the demo's allowance. The SQL-guardrail playground accepts any SQL.
 Sample database: an 8-table e-commerce shop.
 
+**Set it up:** [on a new server](#deploy-on-a-new-server) · [on your own machine](#run-it)
+
 ## How it works
 
 ```mermaid
@@ -184,8 +186,51 @@ For putting https://askbase.hamzacodes.dev on a fresh server. To try Askbase on 
 
 | Mark | Meaning |
 |---|---|
-| ✅ | Run on an empty Docker machine on 2026-12-25, with made-up passwords and no Anthropic key |
+| ✅ | Run on an empty Docker machine on 2026-12-25, with made-up passwords and no Anthropic key. Quick steps on 2026-12-29 |
 | ⚠️ | Not tested on a clean machine. Written from the scripts and the live setup |
+
+### Quick steps
+
+Do these in order, on the server. ✅ = tested on an empty machine. ⚠️ = not tested there. The numbered sections below explain each part.
+
+1. Finish steps 0 to 8 of the [homelab guide](https://github.com/devhamza246/homelab#set-up-a-new-server). They install Docker, nginx and the tunnel. ⚠️
+2. Download the code. ✅
+   ```bash
+   git clone https://github.com/devhamza246/askbase.git /mnt/Data/Github/askbase
+   ```
+3. Go into the folder. ✅
+   ```bash
+   cd /mnt/Data/Github/askbase
+   ```
+4. Create the settings file. This also makes both passwords for you. Do it only once. ✅
+   ```bash
+   (umask 077; printf 'ASKBASE_ADMIN_PASSWORD=%s\nASKBASE_RO_PASSWORD=%s\nANTHROPIC_API_KEY=\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > .env)
+   ```
+5. Open the settings file.
+   ```bash
+   nano .env
+   ```
+6. Fill in one setting, then save. Choose A or B:
+   - **A. Answer any question (costs a little):** paste your key after `ANTHROPIC_API_KEY=`. Get it from the [Claude Console](https://platform.claude.com/), Settings, API keys. ⚠️
+   - **B. Answer only the recorded questions (free):** add the line `ASKBASE_LLM_MODE=replay`. ✅
+7. Start Askbase. Wait for the line `Deployed askbase`. ✅
+   ```bash
+   scripts/deploy-server.sh
+   ```
+
+**Check that it works:**
+
+1. Ask the app if it is healthy. The answer must be `{"status":"ok"}`. ✅
+   ```bash
+   curl -sS http://127.0.0.1:8812/healthz
+   ```
+2. Ask a recorded question. The answer must contain `You have 400 customers.` ✅
+   ```bash
+   curl -sS http://127.0.0.1:8812/api/ask -H 'Content-Type: application/json' -d '{"question":"How many customers do we have?"}'
+   ```
+3. Open https://askbase.hamzacodes.dev and click a suggested question. You must see an answer and its SQL. ⚠️
+
+Something failed? See the problem table in [6. Check](#6-check). To update later, run step 7 again from the same folder.
 
 ### 1. Before you start ⚠️
 
@@ -224,13 +269,20 @@ Then open `.env` in an editor and do **one** of these:
 - **Without a key:** add the line `ASKBASE_LLM_MODE=replay`. The recorded questions then work and nothing is ever billed. With neither, no
   question is answered, not even a recorded one, unless the visitor pastes their own key.
 
-`.env` is the only settings file. These are all the settings it can hold:
+`.env` is the only settings file.
+
+**Required:**
+
+| Setting | What it is |
+|---|---|
+| `ASKBASE_ADMIN_PASSWORD` | Database owner, used only by the setup container. Letters and digits only, because it becomes part of a URL. Make one with `openssl rand -hex 24` |
+| `ASKBASE_RO_PASSWORD` | The two read-only database users. Same rules, and a different value |
+| `ANTHROPIC_API_KEY` **or** `ASKBASE_LLM_MODE=replay` | One of the two, as above. The key pays for answers to new questions |
+
+**Optional.** Leave these out to use the default:
 
 | Setting | Default | What it is |
 |---|---|---|
-| `ASKBASE_ADMIN_PASSWORD` | required | Database owner, used only by the setup container. Letters and digits only, because it becomes part of a URL. Make one with `openssl rand -hex 24` |
-| `ASKBASE_RO_PASSWORD` | required | The two read-only database users. Same rules, and a different value |
-| `ANTHROPIC_API_KEY` | empty | Pays for answers to new questions |
 | `ASKBASE_LLM_MODE` | `auto` | `auto`: recorded answers first, then the model. `replay`: recorded answers only. `live`: always the model, so every question costs money |
 | `ASKBASE_DAILY_SPEND_CAP_USD` | `0.10` | Most the key may spend per day. `0` means **no limit** |
 | `ASKBASE_LIVE_CALLS_PER_VISITOR` | `12` | Model calls per visitor per day, about 6 new questions. `0` means no limit |
