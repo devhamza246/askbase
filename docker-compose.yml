@@ -15,7 +15,8 @@ services:
       POSTGRES_PASSWORD: ${ASKBASE_ADMIN_PASSWORD:?set ASKBASE_ADMIN_PASSWORD in .env}
       POSTGRES_DB: askbase
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # A folder on a fast disk, or the named volume. Copy the files before changing it (README, settings).
+      - ${POSTGRES_DATA_DIR:-pgdata}:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U askbase_admin -d askbase"]
       interval: 5s

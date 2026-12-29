@@ -291,6 +291,7 @@ Then open `.env` in an editor and do **one** of these:
 | `ASKBASE_FAST_MODEL` | `claude-haiku-5-5` | Model for routing and summaries |
 | `ASKBASE_CASSETTE` | `/app/benchmark/cassette.jsonl` | Recorded answers, a path inside the container. Leave it |
 | `ASKBASE_API_PORT`, `ASKBASE_UI_PORT` | `8812`, `8813` | Ports on the server itself. nginx does not use them |
+| `POSTGRES_DATA_DIR` | Docker volume | Full path of the folder for the database files, for a faster disk. Stop the app and copy the files there first, otherwise it starts with an empty database |
 
 Two more belong on the command line, not in `.env`: `ASKBASE_IMAGE_TAG` (which image to run, see [Rollback](#8-rollback)) and
 `ASKBASE_IMAGE_MODE=build` (build on the server instead of downloading). Other `ASKBASE_*` names in `app/config.py` have no effect in
